@@ -1,0 +1,6 @@
+.venv/
+.vscode/
+.ipynb_checkpoints/
+__pycache__/
+# Course materials, not ours to republish
+Resources/
