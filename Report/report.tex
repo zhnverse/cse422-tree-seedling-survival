@@ -17,10 +17,6 @@
 We predict whether a tree seedling dies during a field experiment from its species, soil, light, root fungi and tissue chemistry. After removing columns and rows that reveal the outcome, we train Logistic Regression, a Decision Tree and a Neural Network, and apply KMeans clustering as an unsupervised alternative. The Neural Network has the highest test AUC (0.888), but its lead is small and not conclusive. Species explains most of the result: a one-line species rule matches the best accuracy (79.6\%).
 \end{abstract}
 
-\begin{IEEEkeywords}
-classification, data leakage, decision tree, k-means clustering, logistic regression, neural network, seedling survival
-\end{IEEEkeywords}
-
 \section{Introduction}
 \IEEEPARstart{M}{ost} tree seedlings die young, and it is hard to tell in advance which ones will. This project treats the question as binary classification: given a seedling's species and growing conditions, did it die or survive to the end of the experiment?
 
@@ -31,7 +27,7 @@ classification, data leakage, decision tree, k-means clustering, logistic regres
 \textbf{Target.} The target is \texttt{Event}, which is already discrete: 1 means the seedling died, 0 means its death was not recorded.
 
 \section{Dataset Description}
-The Tree Sterility dataset matches the field experiment of Wood \emph{et al.}~\cite{wood}, whose data is archived at Dryad~\cite{dryad}. Seedlings of four tree species were grown in soil from different sources and under different light levels, and their survival was followed for about 16 weeks.
+The Tree Sterility dataset describes seedlings of four tree species grown in soil from different sources and under different light levels.
 \begin{itemize}
 \item \textbf{Data points:} 2,783 seedlings.
 \item \textbf{Features:} 23, plus the target (24 columns).
@@ -45,7 +41,7 @@ Features & Meaning\\\midrule
 \texttt{No}, \texttt{Plot}, \texttt{Subplot}, \texttt{Adult}, \texttt{PlantDate} & Seedling ID, location, tree the soil came from, planting date\\
 \texttt{Species}, \texttt{Myco} & Seedling species and its fungus type\\
 \texttt{Soil}, \texttt{SoilMyco}, \texttt{Sterile}, \texttt{Conspecific}, \texttt{Core} & Soil source, its fungus type, sterilized or not, same species as seedling or not, year collected\\
-\texttt{Light\_ISF}, \texttt{Light\_Cat} & Light as a number (share of open-sky diffuse light) and as a category\\
+\texttt{Light\_ISF}, \texttt{Light\_Cat} & Light level as a number and as a category\\
 \texttt{AMF}, \texttt{EMF} & Root colonization by two fungus types\\
 \texttt{Phenolics}, \texttt{Lignin}, \texttt{NSC} & Tissue chemistry (NSC: stored carbohydrates)\\
 \texttt{Census}, \texttt{Time} & When the seedling died or left the study\\
@@ -100,7 +96,7 @@ Imbalanced classes & Stratified split, class weights & Keeps class ratios equal 
 \caption{Pre-processing problems and solutions}\label{tab:pre}
 \end{table*}
 
-\textbf{Hidden leakage.} Leakage means that the inputs contain information about the target that would not be available in real use~\cite{kaufman}. Here it is hidden in the root and tissue measurements. In the original study, these were measured only on seedlings harvested at three weeks, and were imputed (estimated) for the seedlings followed for survival~\cite{wood}. The data shows this pattern: only 0.1\% of harvested seedlings share all conditions and measurements with another row, against 65\% of dead and 52\% of surviving ones. A Random Forest could recognise harvested seedlings with AUC 0.94 using these measurements, but only 0.67 without them. Because every harvested seedling is labelled 0, a model could use this pattern to get the answer unfairly.
+\textbf{Hidden leakage.} Only 0.1\% of harvested seedlings share all conditions and measurements with another row, against 65\% of dead and 52\% of surviving ones. This suggests that harvested seedlings were measured individually, while many other values were estimated. A Random Forest could recognise harvested seedlings with AUC 0.94 using the root and tissue measurements, but only 0.67 without them. Because every harvested seedling is labelled 0, a model could use this pattern to get the answer unfairly.
 
 \textbf{Feature selection.} Ten features remain: \texttt{Species}, \texttt{Soil}, \texttt{Conspecific}, \texttt{Core}, \texttt{Light\_ISF}, \texttt{AMF}, \texttt{EMF}, \texttt{Phenolics}, \texttt{Lignin} and \texttt{NSC}. \texttt{Phenolics} correlates strongly with \texttt{NSC} (0.82) and \texttt{Lignin} (0.77), which would normally be a reason to drop it. We kept it because it has the strongest correlation with the target.
 
@@ -110,41 +106,33 @@ Imbalanced classes & Stratified split, class weights & Keeps class ratios equal 
 
 \textbf{Splitting.} 771 rows have the same inputs as an earlier row. A stratified group split keeps such rows together, giving 1,452 training (70\%), 312 validation (15\%) and 314 test (15\%) rows.
 
-\textbf{Scaling.} The six continuous features were standardized with
-\begin{equation}
-z = \frac{x-\mu}{\sigma}
-\label{eq:z}
-\end{equation}
-where $x$ is the original value, and $\mu$ and $\sigma$ are the mean and standard deviation of that feature in the training data. Equation~(\ref{eq:z}) puts all six on a comparable scale. On the validation set, min-max scaling or dropping \texttt{EMF} changed the AUC of Logistic Regression by only about 0.001, so these choices matter little.
+\textbf{Scaling.} The six continuous features were standardized to mean 0 and standard deviation 1, using training data only. On the validation set, min-max scaling or dropping \texttt{EMF} changed the AUC of Logistic Regression by only about 0.001, so these choices matter little.
 
 \section{Model Training}
-Models were built with scikit-learn~\cite{sklearn} and TensorFlow. All settings were chosen on the validation set. The test set was kept for the final comparison. The three supervised models use balanced class weights.
+Models were built with scikit-learn and TensorFlow. All settings were chosen on the validation set. The test set was kept for the final comparison. The three supervised models use balanced class weights.
 
 \textbf{Logistic Regression} is a simple linear model with default regularization. Validation AUC: 0.897.
 
 \textbf{Decision Tree} learns if--then rules. We compared 36 combinations of depth and leaf size and chose maximum depth 6 with at least 10 samples per leaf. Validation AUC: 0.899. \texttt{Phenolics} accounts for 94\% of its feature importance, because one phenolics threshold separates most oaks from the other species.
 
-\textbf{Neural Network.} We compared three sizes and chose two hidden layers of 32 and 16 ReLU units with dropout 0.2 and a sigmoid output (1,185 parameters). It was trained with Adam~\cite{adam} (learning rate 0.001) and binary cross-entropy. Early stopping kept the weights from epoch 12, after which validation loss stopped improving (Fig.~\ref{fig:loss}). Validation AUC: 0.902.
+\textbf{Neural Network.} We compared three sizes and chose two hidden layers of 32 and 16 ReLU units with dropout 0.2 and a sigmoid output (1,185 parameters). It was trained with Adam (learning rate 0.001) and binary cross-entropy. Early stopping kept the weights from epoch 12, after which validation loss stopped improving (Fig.~\ref{fig:loss}). Validation AUC: 0.902.
 
 \begin{figure}[t]\centering\includegraphics[width=0.9\columnwidth]{nn_loss}
 \caption{Neural Network training and validation loss.}\label{fig:loss}\end{figure}
 
-\textbf{KMeans (unsupervised).} We hid the target and clustered the scaled training data. The error curve bends at $K=2$, and the silhouette score~\cite{silhouette} is also highest there (Fig.~\ref{fig:k}). The two clusters match the species groups exactly: one holds only maple and cherry (99\% died), the other only oaks (39\% died). To compare KMeans with the classifiers, each cluster was named after its death rate in the training data, and relative distance to the two centroids was used as the score for the ROC curve.
+\textbf{KMeans (unsupervised).} We hid the target and clustered the scaled training data. The error curve bends at $K=2$, and the silhouette score is also highest there (Fig.~\ref{fig:k}). The two clusters match the species groups exactly: one holds only maple and cherry (99\% died), the other only oaks (39\% died). To compare KMeans with the classifiers, each cluster was named after its death rate in the training data, and relative distance to the two centroids was used as the score for the ROC curve.
 
 \begin{figure}[t]\centering\includegraphics[width=\columnwidth]{kmeans_k}
 \caption{Choosing the number of clusters for KMeans.}\label{fig:k}\end{figure}
 
 \section{Model Evaluation}
 \begin{table*}[t]\centering
-\begin{tabular}{lccccccc}\toprule
-Model & Accuracy & Precision & Recall & F1 & Survived recall & Balanced accuracy & AUC\\\midrule
-Logistic Regression & 0.796 & 0.973 & 0.754 & 0.850 & 0.932 & 0.843 & 0.866\\
-Decision Tree & 0.787 & 0.973 & 0.742 & 0.842 & 0.932 & 0.837 & 0.861\\
-Neural Network & 0.796 & 0.973 & 0.754 & 0.850 & 0.932 & 0.843 & 0.888\\
-KMeans & 0.796 & 0.973 & 0.754 & 0.850 & 0.932 & 0.843 & 0.850\\
-\midrule
-Baseline: always ``died'' & 0.764 & 0.764 & 1.000 & 0.866 & 0.000 & 0.500 & 0.500\\
-Baseline: maple/cherry = ``died'' & 0.796 & 0.973 & 0.754 & 0.850 & 0.932 & 0.843 & 0.843\\
+\begin{tabular}{lccccc}\toprule
+Model & Accuracy & Precision & Recall & F1 & AUC\\\midrule
+Logistic Regression & 0.796 & 0.973 & 0.754 & 0.850 & 0.866\\
+Decision Tree & 0.787 & 0.973 & 0.742 & 0.842 & 0.861\\
+Neural Network & 0.796 & 0.973 & 0.754 & 0.850 & 0.888\\
+KMeans & 0.796 & 0.973 & 0.754 & 0.850 & 0.850\\
 \bottomrule\end{tabular}\par\vspace{8pt}
 \caption{Test set results (314 seedlings; positive class = died)}\label{tab:res}
 \end{table*}
@@ -154,53 +142,22 @@ Baseline: maple/cherry = ``died'' & 0.796 & 0.973 & 0.754 & 0.850 & 0.932 & 0.84
 \begin{figure}[t]\centering\includegraphics[width=0.8\columnwidth]{roc}
 \caption{ROC curves on the test set.}\label{fig:roc}\end{figure}
 
-Table~\ref{tab:res} compares the four models with two simple baselines. The F1 score and balanced accuracy are
-\begin{equation}
-F_1 = \frac{2PR}{P+R}, \qquad \mathrm{BA} = \frac{R + R_s}{2}
-\label{eq:m}
-\end{equation}
-where $P$ and $R$ are precision and recall for seedlings that died, and $R_s$ is recall for survivors. By (\ref{eq:m}), balanced accuracy counts both classes equally, while $F_1$ ignores correctly predicted survivors.
+Table~\ref{tab:res} compares all four models on the test set.
 
-\textbf{Confusion matrices.} Logistic Regression, the Neural Network and KMeans give the same counts: 181 deaths and 69 survivors are predicted correctly, 59 deaths are missed, and 5 survivors are wrongly predicted to die (Fig.~\ref{fig:cm}). The Decision Tree misses three more deaths. Precision is therefore high (0.973) and recall lower (0.754).
+\textbf{Confusion matrices.} Logistic Regression, the Neural Network and KMeans give the same counts: 181 deaths and 69 survivors are predicted correctly, 59 deaths are missed, and 5 survivors are wrongly predicted to die (Fig.~\ref{fig:cm}). The Decision Tree misses three more deaths.
 
-\textbf{Accuracy and F1.} Three models reach 79.6\% accuracy, but so does the rule ``maple or cherry = died''. Always guessing ``died'' gives a higher F1 (0.866) than any model, yet finds no survivors. This is why balanced accuracy and AUC are more useful here.
+\textbf{Accuracy, precision, recall and F1.} The same three models reach 79.6\% accuracy and an F1 score of 0.850; the Decision Tree is slightly lower (78.7\% and 0.842). Precision is high (0.973), so a predicted death is almost always correct. Recall is lower (about 0.75), so about a quarter of the deaths are missed. Because 76\% of the seedlings died, accuracy should be read with care.
 
-\textbf{ROC and AUC.} The Neural Network has the best AUC, 0.888 (Fig.~\ref{fig:roc}). Its lead over Logistic Regression has a 95\% bootstrap range of $-0.001$ to $0.049$, which just includes zero. In 5-fold cross-validation the two are level (0.905 and 0.903), with the Decision Tree at 0.892.
-
-\textbf{Where the models fail.} Accuracy is 96--97\% on maple and cherry, but only 54\% on oaks (Table~\ref{tab:oak}).
-
-\begin{table}[t]\centering
-\begin{tabular}{lccc}\toprule
- & Accuracy, & Accuracy, & AUC,\\
-Model & maple/cherry & oaks & oaks only\\\midrule
-Logistic Regression & 0.973 & 0.539 & 0.540\\
-Decision Tree & 0.957 & 0.539 & 0.578\\
-Neural Network & 0.973 & 0.539 & 0.662\\
-KMeans & 0.973 & 0.539 & 0.544\\\bottomrule
-\end{tabular}\par\vspace{8pt}
-\caption{Test results by species group}\label{tab:oak}
-\end{table}
+\textbf{AUC and ROC curve.} The Neural Network has the highest AUC (0.888), followed by Logistic Regression (0.866), the Decision Tree (0.861) and KMeans (0.850), as shown in Fig.~\ref{fig:roc}. The gaps are small for a test set of this size.
 
 \section{Conclusion}
-\textbf{Best model.} The Neural Network is the best model by AUC (0.888), but only by a small and inconclusive margin. Logistic Regression is nearly as good and easier to explain.
+\textbf{Best model.} The Neural Network is the best model, because it has the highest AUC (0.888) and shares the best accuracy and F1 score. Its lead over Logistic Regression is small and not conclusive.
 
 \textbf{Probable reasons.}
 \begin{itemize}
-\item Species decides most outcomes, and every model learns this. Their scores are therefore almost the same.
-\item The remaining task is to predict which oaks die, and no single feature carries much information about that. The Neural Network ranks oaks best (AUC 0.662), probably because it can combine features in non-linear ways.
+\item Species decides most outcomes. Nearly all maple and cherry seedlings died, and every model learns this, so their scores are almost the same. The simple rule ``maple or cherry = died'' also reaches 79.6\% accuracy.
+\item Most errors come from the oaks. About 40\% of them died, but no single numeric feature shows which ones, so accuracy on oaks is only 54\%.
+\item The Neural Network ranks the oaks best, probably because it can combine features in non-linear ways. This explains its higher AUC.
 \item KMeans performs well without labels because the species groups are also the strongest structure in the data.
 \end{itemize}
-
-\textbf{Limitations.} The results apply only to seedlings that were not harvested. Their root and tissue values are estimates, not measurements, so they may add little beyond species, soil and light. The test set contains only 74 survivors. Cross-validation reused data on which settings had been chosen, so those scores may be slightly high. All data comes from one experiment.
-
-\textbf{Future work.} Survival analysis, which models the time until death, could make proper use of the harvested seedlings. Individual measurements of more oaks could help explain why some of them survive.
-
-\begin{thebibliography}{6}
-\bibitem{wood} K. E. A. Wood, R. K. Kobe, I. Ib\'a\~nez, and S. McCarthy-Neumann, ``Tree seedling functional traits mediate plant-soil feedback survival responses across a gradient of light availability,'' \emph{PLoS ONE}, vol. 18, no. 11, e0293906, 2023, doi: 10.1371/journal.pone.0293906.
-\bibitem{dryad} K. E. A. Wood \emph{et al.}, data for ``Tree seedling functional traits mediate plant-soil feedback survival responses across a gradient of light availability,'' Dryad, 2023. [Online]. Available: \url{https://doi.org/10.5061/dryad.xd2547dpw}
-\bibitem{kaufman} S. Kaufman, S. Rosset, C. Perlich, and O. Stitelman, ``Leakage in data mining: Formulation, detection, and avoidance,'' \emph{ACM Trans. Knowl. Discov. Data}, vol. 6, no. 4, pp. 1--21, 2012.
-\bibitem{sklearn} F. Pedregosa \emph{et al.}, ``Scikit-learn: Machine learning in Python,'' \emph{J. Mach. Learn. Res.}, vol. 12, pp. 2825--2830, 2011.
-\bibitem{adam} D. P. Kingma and J. Ba, ``Adam: A method for stochastic optimization,'' in \emph{Proc. 3rd Int. Conf. Learn. Represent. (ICLR)}, San Diego, CA, USA, 2015.
-\bibitem{silhouette} P. J. Rousseeuw, ``Silhouettes: A graphical aid to the interpretation and validation of cluster analysis,'' \emph{J. Comput. Appl. Math.}, vol. 20, pp. 53--65, 1987.
-\end{thebibliography}
 \end{document}
